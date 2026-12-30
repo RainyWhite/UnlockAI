@@ -57,6 +57,9 @@ public final class SystemServerHook {
     private static final Uri CONFIG_URI = Uri.parse("content://com.lapp.unlockai.config/notisum");
     private static final String CONFIG_METHOD_GET = "get_notisum_config";
     private static final String CONFIG_METHOD_SUMMARIZE_REMOTE = "summarize_remote";
+    private static final String CONFIG_METHOD_REPORT_PRIORITY = "report_priority_state";
+    /** The stock switch of the priority feature. The notification service watches it. */
+    private static final String SETTING_PRIORITY = "noti_intelligence_priority_content";
     private static final String MODE_LOCAL = "local";
     private static final String MODE_NETWORK = "network";
     private static final String MODE_HYBRID = "hybrid";
@@ -83,6 +86,8 @@ public final class SystemServerHook {
     private static final AtomicBoolean SUMMARY_TASK_HOOKED = new AtomicBoolean(false);
     private static final AtomicBoolean RESULT_CALLBACK_HOOKED = new AtomicBoolean(false);
     private static final AtomicBoolean RUNE_ENABLED_LOGGED = new AtomicBoolean(false);
+    /** Whether the firmware offers the feature, and its switch, without us. Null until known. */
+    private static volatile Boolean sPriorityStock = null;
     private static volatile java.lang.reflect.Method sSummaryInputFromMethod = null;
     private static volatile int sSummaryInputFromArity = 0;
     private static volatile boolean sSummaryStatusResolved = false;
@@ -224,6 +229,7 @@ public final class SystemServerHook {
                 protected void beforeHookedMethod(MethodHookParam param) {
                     try {
                         enableSummaryRune(cl);
+                        enablePriorityRune(cl);
                     } catch (Throwable t) {
                         HookEntry.logE("NMS.init before failed", t);
                     }
@@ -235,6 +241,7 @@ public final class SystemServerHook {
                 protected void beforeHookedMethod(MethodHookParam param) {
                     try {
                         enableSummaryRune(cl);
+                        enablePriorityRune(cl);
                     } catch (Throwable t) {
                         HookEntry.logE("NMS.onStart before failed", t);
                     }
@@ -1286,6 +1293,62 @@ public final class SystemServerHook {
         }
     }
 
+    /**
+     * Loads the stock feature that puts important notifications first. Its rules need no model, yet
+     * the firmware offers it on some models only. Those are left alone. On the others it stays idle
+     * until {@link #SETTING_PRIORITY} is on, and it does not depend on the NotiSum switch.
+     */
+    private static void enablePriorityRune(ClassLoader cl) {
+        try {
+            if (sPriorityStock != null) {
+                return;
+            }
+            Class<?> nmRune = XposedHelpers.findClass("com.android.server.notification.NmRune", cl);
+            boolean stock = Boolean.TRUE.equals(XposedHelpers.getStaticObjectField(
+                    nmRune, "NM_SUPPORT_AI_NOTIFICATION_PRIORITY"));
+            if (!stock) {
+                XposedHelpers.setStaticBooleanField(
+                        nmRune, "NM_SUPPORT_AI_NOTIFICATION_PRIORITY", true);
+            }
+            sPriorityStock = stock;
+            HookEntry.logI("Priority feature: " + (stock ? "offered by the firmware" : "enabled"));
+        } catch (Throwable t) {
+            HookEntry.logE("enablePriorityRune failed, priority stays as the firmware has it", t);
+        }
+    }
+
+    /**
+     * Applies what the user chose in UnlockAI, then reports the real state, because the app may not
+     * read this setting itself. Phones with a stock switch keep their setting, and UnlockAI hides
+     * its own.
+     *
+     * @param request 1 or 0 for a new choice, -1 for none
+     */
+    private static void syncPriority(Context ctx, int request) {
+        try {
+            Object nms = sNmsRef;
+            boolean available = nms != null
+                    && getObjectFieldOrNull(nms, "mPriorityNotiScenarioManager") != null;
+            ContentResolver resolver = ctx.getContentResolver();
+            boolean stock = Boolean.TRUE.equals(sPriorityStock);
+            if (available && !stock && request >= 0) {
+                Settings.Secure.putInt(resolver, SETTING_PRIORITY, request);
+            }
+            boolean enabled = available
+                    && Settings.Secure.getInt(resolver, SETTING_PRIORITY, 0) == 1;
+            Bundle state = new Bundle();
+            state.putInt("priority_request", request);
+            state.putBoolean("priority_enabled", enabled);
+            state.putBoolean("priority_stock", stock);
+            resolver.call(CONFIG_URI, CONFIG_METHOD_REPORT_PRIORITY, null, state);
+            HookEntry.logI("Priority synced: available=" + available + ", stock=" + stock
+                    + ", request=" + request
+                    + ", enabled=" + enabled);
+        } catch (Throwable t) {
+            HookEntry.logE("syncPriority failed", t);
+        }
+    }
+
     private static void initConfigSync(Context ctx) {
         if (ctx == null) {
             return;
@@ -1431,6 +1494,7 @@ public final class SystemServerHook {
                     + ", promptLen=" + prompt.length()
                     + ", modelMode=" + modelMode
                     + ", hybridTimeoutSec=" + timeoutSec);
+            syncPriority(ctx, res.getInt("priority_request", -1));
         } catch (Throwable t) {
             HookEntry.logE("Config sync failed", t);
         }

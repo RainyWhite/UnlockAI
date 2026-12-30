@@ -33,6 +33,19 @@ class NotiSumConfigProvider : ContentProvider() {
                 putString(KEY_PROMPT_TEMPLATE, UnlockAiPrefs.getNotiSumPromptTemplate(ctx))
                 putString(KEY_MODEL_MODE, UnlockAiPrefs.getNotiSumModelMode(ctx).code)
                 putInt(KEY_HYBRID_TIMEOUT_SEC, UnlockAiPrefs.getNotiSumHybridTimeoutSec(ctx))
+                putInt(KEY_PRIORITY_REQUEST, UnlockAiPrefs.getPriorityRequest(ctx))
+            }
+
+            METHOD_REPORT_PRIORITY_STATE -> {
+                if (extras != null) {
+                    UnlockAiPrefs.recordPriorityState(
+                        ctx,
+                        handledRequest = extras.getInt(KEY_PRIORITY_REQUEST, -1),
+                        enabled = extras.getBoolean(KEY_PRIORITY_ENABLED),
+                        stock = extras.getBoolean(KEY_PRIORITY_STOCK)
+                    )
+                }
+                Bundle()
             }
 
             METHOD_GET_HEALTHIN_CONFIG -> Bundle().apply {
@@ -302,6 +315,7 @@ class NotiSumConfigProvider : ContentProvider() {
         val WEATHERGO_CONFIG_URI: Uri = Uri.parse("content://$AUTHORITY/weathergo")
         val NICEGALLERY_CONFIG_URI: Uri = Uri.parse("content://$AUTHORITY/nicegallery")
         const val METHOD_GET_NOTISUM_CONFIG = "get_notisum_config"
+        const val METHOD_REPORT_PRIORITY_STATE = "report_priority_state"
         const val METHOD_GET_HEALTHIN_CONFIG = "get_healthin_config"
         const val METHOD_GET_ASKAI_CONFIG = "get_askai_config"
         const val METHOD_GET_WEATHERGO_CONFIG = "get_weathergo_config"
@@ -335,6 +349,9 @@ class NotiSumConfigProvider : ContentProvider() {
         const val KEY_PROMPT_TEMPLATE = "prompt_template"
         const val KEY_MODEL_MODE = "model_mode"
         const val KEY_HYBRID_TIMEOUT_SEC = "hybrid_timeout_sec"
+        const val KEY_PRIORITY_REQUEST = "priority_request"
+        const val KEY_PRIORITY_ENABLED = "priority_enabled"
+        const val KEY_PRIORITY_STOCK = "priority_stock"
 
         const val KEY_CONVERSATION = "conversation"
         const val KEY_HEALTH_CONTEXT = "health_context"

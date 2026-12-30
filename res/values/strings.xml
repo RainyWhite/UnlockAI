@@ -48,6 +48,9 @@
     <string name="notisum_conditions_title">进入摘要的通知条件设置</string>
     <string name="notisum_block_words_title">不进摘要拦截词</string>
     <string name="notisum_history_apps_title">叠加历史记录应用</string>
+    <string name="notisum_priority_title">确定通知的优先级</string>
+    <string name="notisum_priority_summary">将快递、日程、未接来电等重要通知显示在通知面板顶部，不使用大模型</string>
+    <string name="notisum_priority_no_effect">未生效，请检查作用域是否包含“系统框架”。刚更新过模块时，需要先软重启</string>
     <string name="notisum_about_title">关于 NotiSum</string>
     <string name="healthin_settings_title">HealthIn</string>
     <string name="healthin_about_title">关于 HealthIn</string>

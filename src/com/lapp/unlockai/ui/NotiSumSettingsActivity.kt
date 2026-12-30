@@ -2,17 +2,22 @@ package com.lapp.unlockai.ui
 
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.TypedValue
+import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
+import androidx.preference.SwitchPreferenceCompat
 import com.lapp.unlockai.R
 import dev.oneuiproject.oneui.layout.ToolbarLayout
 import dev.oneuiproject.oneui.preference.InsetPreferenceCategory
@@ -125,6 +130,15 @@ class NotiSumPreferenceFragment : PreferenceFragmentCompat() {
 
     private lateinit var backendPref: Preference
     private lateinit var conditionsPref: Preference
+    private lateinit var priorityPref: SwitchPreferenceCompat
+    private lateinit var prioritySpacing: Preference
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val priorityTimeout = Runnable { onPriorityTimeout() }
+    private var priorityListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
+
+    /** What the user just chose, until the system process confirms it. */
+    private var pendingPriority: Boolean? = null
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         val ctx = requireContext()
@@ -156,6 +170,28 @@ class NotiSumPreferenceFragment : PreferenceFragmentCompat() {
             }
         }
         screen.addPreference(conditionsPref)
+
+        prioritySpacing = InsetPreferenceCategory(ctx)
+        screen.addPreference(prioritySpacing)
+
+        priorityPref = SwitchPreferenceCompat(ctx).apply {
+            key = "notisum_priority"
+            title = getString(R.string.notisum_priority_title)
+            summary = getString(R.string.notisum_priority_summary)
+            isIconSpaceReserved = false
+            isPersistent = false
+            isChecked = UnlockAiPrefs.isPriorityEnabled(ctx)
+            setOnPreferenceChangeListener { _, newValue ->
+                val enabled = newValue as? Boolean ?: false
+                pendingPriority = enabled
+                UnlockAiPrefs.requestPriority(ctx, enabled)
+                handler.removeCallbacks(priorityTimeout)
+                handler.postDelayed(priorityTimeout, PRIORITY_TIMEOUT_MS)
+                true
+            }
+        }
+        screen.addPreference(priorityPref)
+        showPriority()
 
         screen.addPreference(InsetPreferenceCategory(ctx))
 
@@ -194,6 +230,51 @@ class NotiSumPreferenceFragment : PreferenceFragmentCompat() {
         if (::backendPref.isInitialized) {
             syncFromPrefs()
         }
+        val ctx = context ?: return
+        priorityListener = UnlockAiPrefs.observePriorityReports(ctx) { onPriorityReported() }
+        UnlockAiPrefs.refreshPriorityState(ctx)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        val ctx = context ?: return
+        priorityListener?.let { UnlockAiPrefs.stopObserving(ctx, it) }
+        priorityListener = null
+        // The choice itself stays valid, only nobody waits for the answer any more.
+        handler.removeCallbacks(priorityTimeout)
+        pendingPriority = null
+    }
+
+    /** Phones whose firmware offers this feature already have the switch in the settings. */
+    private fun showPriority() {
+        val needed = !UnlockAiPrefs.isPriorityStock(requireContext())
+        priorityPref.isVisible = needed
+        prioritySpacing.isVisible = needed
+    }
+
+    private fun onPriorityReported() {
+        val ctx = context ?: return
+        // A report for an older choice may arrive first.
+        if (UnlockAiPrefs.getPriorityRequest(ctx) >= 0) {
+            return
+        }
+        handler.removeCallbacks(priorityTimeout)
+        showPriority()
+        val enabled = UnlockAiPrefs.isPriorityEnabled(ctx)
+        val wanted = pendingPriority
+        pendingPriority = null
+        priorityPref.isChecked = enabled
+        if (wanted != null && wanted != enabled) {
+            Toast.makeText(ctx, R.string.notisum_priority_no_effect, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun onPriorityTimeout() {
+        val ctx = context ?: return
+        pendingPriority = null
+        UnlockAiPrefs.cancelPriorityRequest(ctx)
+        priorityPref.isChecked = UnlockAiPrefs.isPriorityEnabled(ctx)
+        Toast.makeText(ctx, R.string.notisum_priority_no_effect, Toast.LENGTH_LONG).show()
     }
 
     private fun syncFromPrefs() {
@@ -219,5 +300,9 @@ class NotiSumPreferenceFragment : PreferenceFragmentCompat() {
         )
         val minChars = UnlockAiPrefs.getNotiSumSingleMinChars(ctx)
         conditionsPref.summary = "$screenOffText · $cooldownText · 单条 ≥${minChars}字"
+    }
+
+    private companion object {
+        const val PRIORITY_TIMEOUT_MS = 4000L
     }
 }

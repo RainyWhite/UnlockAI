@@ -280,6 +280,10 @@ object UnlockAiPrefs {
     private const val KEY_CLOUD_PRIVACY_ACCEPTED = "cloud_privacy_accepted"
     private const val KEY_NOTISUM_MODEL_MODE = "notisum_model_mode"
     private const val KEY_NOTISUM_HYBRID_TIMEOUT_SEC = "notisum_hybrid_timeout_sec"
+    private const val KEY_PRIORITY_REQUEST = "notisum_priority_request"
+    private const val KEY_PRIORITY_ENABLED = "notisum_priority_enabled"
+    private const val KEY_PRIORITY_STOCK = "notisum_priority_stock"
+    private const val KEY_PRIORITY_REPORTED_AT = "notisum_priority_reported_at"
     private const val KEY_NOTISUM_PROMPT_TEMPLATE = "notisum_prompt_template"
     private const val KEY_NOTISUM_CLOUD_PROMPT_TEMPLATE = "notisum_cloud_prompt_template"
     private const val KEY_NOTISUM_TEST_ENGINE = "notisum_test_engine"
@@ -707,6 +711,74 @@ object UnlockAiPrefs {
     fun setNotiSumModelMode(context: Context, mode: SummaryModelMode) {
         prefs(context).edit().putString(KEY_NOTISUM_MODEL_MODE, mode.code).apply()
         notifyNotiSumConfigChanged(context, debounce = false)
+    }
+
+    /** The state that the system process reported last. The switch itself is a system setting. */
+    fun isPriorityEnabled(context: Context): Boolean {
+        return prefs(context).getBoolean(KEY_PRIORITY_ENABLED, false)
+    }
+
+    /** Whether the firmware has its own switch for this. False until the system has reported. */
+    fun isPriorityStock(context: Context): Boolean {
+        return prefs(context).getBoolean(KEY_PRIORITY_STOCK, false)
+    }
+
+    /** 1 or 0 while a choice waits for the system process, -1 otherwise. */
+    fun getPriorityRequest(context: Context): Int {
+        return prefs(context).getInt(KEY_PRIORITY_REQUEST, -1)
+    }
+
+    fun requestPriority(context: Context, enabled: Boolean) {
+        prefs(context).edit().putInt(KEY_PRIORITY_REQUEST, if (enabled) 1 else 0).apply()
+        notifyNotiSumConfigChanged(context, debounce = false)
+    }
+
+    fun cancelPriorityRequest(context: Context) {
+        prefs(context).edit().remove(KEY_PRIORITY_REQUEST).apply()
+    }
+
+    /** Asks the system process to report the current state. */
+    fun refreshPriorityState(context: Context) {
+        notifyNotiSumConfigChanged(context, debounce = false)
+    }
+
+    @Synchronized
+    fun recordPriorityState(
+        context: Context,
+        handledRequest: Int,
+        enabled: Boolean,
+        stock: Boolean
+    ) {
+        val editor = prefs(context).edit()
+            .putBoolean(KEY_PRIORITY_ENABLED, enabled)
+            .putBoolean(KEY_PRIORITY_STOCK, stock)
+            .putLong(KEY_PRIORITY_REPORTED_AT, System.nanoTime())
+        // A newer choice stays, the system process reads it on its next sync.
+        if (handledRequest >= 0 && handledRequest == getPriorityRequest(context)) {
+            editor.remove(KEY_PRIORITY_REQUEST)
+        }
+        editor.apply()
+    }
+
+    /** Calls [onReport] on the main thread after each report. Keep the result to unregister it. */
+    fun observePriorityReports(
+        context: Context,
+        onReport: () -> Unit
+    ): SharedPreferences.OnSharedPreferenceChangeListener {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == KEY_PRIORITY_REPORTED_AT) {
+                onReport()
+            }
+        }
+        prefs(context).registerOnSharedPreferenceChangeListener(listener)
+        return listener
+    }
+
+    fun stopObserving(
+        context: Context,
+        listener: SharedPreferences.OnSharedPreferenceChangeListener
+    ) {
+        prefs(context).unregisterOnSharedPreferenceChangeListener(listener)
     }
 
     fun getNotiSumHybridTimeoutSec(context: Context): Int {

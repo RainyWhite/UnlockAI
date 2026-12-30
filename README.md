@@ -13,7 +13,7 @@
 
 | 模块 | 说明 | 主要能力与边界 |
 |---|---|---|
-| **NotiSum** | 智能通知摘要与规则管理 | 解锁并增强国行通知摘要，支持 **本地 1B（MiniCPM） / 云端 HTTPS API（OpenAI & Anthropic 协议）/ 混合回退** 三种模式；支持息屏触发、冷却时间、单条字数门槛、敏感词拦截（含打包对话逐条过滤）、叠加历史记录应用（如微信覆盖通知）以及独立提示词编辑与测试。<br>*注：端侧 MiniCPM 1B 受参数量与上下文上限物理限制，长群聊与网络热词建议使用云端或混合模式。* |
+| **NotiSum** | 智能通知摘要与规则管理 | 解锁并增强国行通知摘要，支持 **本地 1B（MiniCPM） / 云端 HTTPS API（OpenAI & Anthropic 协议）/ 混合回退** 三种模式；支持息屏触发、冷却时间、单条字数门槛、敏感词拦截（含打包对话逐条过滤）、叠加历史记录应用（如微信覆盖通知）以及独立提示词编辑与测试。系统自带的 **确定通知的优先级** 在未开放该功能的机型上可单独开启，将快递、日程、未接来电等重要通知显示在通知面板顶部，不使用大模型；系统已提供时沿用系统设置。<br>*注：端侧 MiniCPM 1B 受参数量与上下文上限物理限制，长群聊与网络热词建议使用云端或混合模式。* |
 | **HealthIn** | 三星健康国际版功能解锁与 AI 扩展 | 免建文件夹与免每日密码进入 `Set Features` 调试菜单；免密开启并保活 `DataPlatform` 开发者模式（方便第三方健康助手同步运动数据）；支持将健康洞察卡片桥接至你配置的云端大模型并附带模拟健康数据试跑。 |
 | **AskAI** | 三星浏览器 Ask AI | 在浏览器主进程运行态放行远程版本禁用阈值，并可选跳过内置大陆地区排除名单，恢复 Ask AI 设置项与网页提问面板。 |
 | **WeatherGo** | 三星天气换源、国行混搭与天气壁纸 | 支持在 `TWC`（国际）/ `KOR` / `JPN_V4` / `HUA` / `BW` 5 家内置数据源间自由切换：选海外源可模拟对应地区恢复完整卡片；选国行源（`HUA` / `BW`）并开启「启用完整卡片」可走 **国行混搭模式**，保持国行主天气不变，按经纬度混搭补齐 TWC 的 **活动预测、雷达地图、花粉指数与天气洞察**（缓存保留 15 分钟：后台刷新优先复用有效缓存且不覆盖，手动下拉刷新强制重拉并覆盖缓存；单次最长等待 60 秒，手动刷新超时若仍有 15 分钟内有效缓存则优先回退保留卡片；动态雷达图采用零阻塞异步 `HEAD` 探测服务器最高缩放档位并本地缓存 7 天，温度图层锁定市级 `lod=7`）；另提供实验性天气壁纸模板与非 AI 动态粒子特效开关。<br>*注：因国行缺少 `com.samsung.android.aicore`，天气壁纸**不支持 AI 照片重绘**。* |
@@ -65,6 +65,7 @@ flowchart LR
     SS1 --> SS1a["NmRune.NM_SUPPORT_AI_NOTIFICATION_SUMMARY = true (保持 NM_CHINA_FEATURE 原样)"]
     SS1 --> SS1b["Settings.Secure.getIntForUser (noti_intelligence_summarize_content 返回 1)"]
     SS1 --> SS1c["SettingsObserver.update / Lambda 保活与 Result.init 补 Blocked=false"]
+    SS1 --> SS1d["NmRune.NM_SUPPORT_AI_NOTIFICATION_PRIORITY: 仅在系统未开放时置为 true, 由 noti_intelligence_priority_content 控制, 与 NotiSum 开关独立"]
     SS --> SS2["门控、调度与安全保护"]
     SS2 --> SS2a["NMS.onStart 挂载 /notisum ContentObserver 与亮息屏/解锁广播"]
     SS2 --> SS2b["关模块调用 cancelPendingSummaryAlarm (兼容 Android 17 双 FLAG 与反射取消)"]
