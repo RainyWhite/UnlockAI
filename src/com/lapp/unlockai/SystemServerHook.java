@@ -44,6 +44,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
+import java.util.regex.Pattern;
 import org.json.JSONObject;
 
 public final class SystemServerHook {
@@ -2230,7 +2231,8 @@ public final class SystemServerHook {
         String fullLower = titleCs != null
                 ? (titleCs.toString().toLowerCase(Locale.ROOT) + " " + lower)
                 : lower;
-        if (containsBlockKeyword(fullLower)) {
+        if (isSensitiveText(fullLower)
+                && (containsBlockKeyword(fullLower) || !hasOtherChatLines(sbn))) {
             return true;
         }
         if (extras != null) {
@@ -2310,6 +2312,51 @@ public final class SystemServerHook {
             }
         }
         return list.toArray(new String[0]);
+    }
+
+    /** For a single notification or one line of a chat. A finance line does not block the chat. */
+    private static boolean isSensitiveText(String text) {
+        return containsBlockKeyword(text) || FinanceText.matches(text, stockFinanceWords());
+    }
+
+    /**
+     * The text of a chat notification is its newest message. If only that one is about money, the
+     * others can still be summarised, because the lines of a chat are checked one by one later. The
+     * apps with stacked history do not get that check for the newest message, so they stay out.
+     */
+    private static boolean hasOtherChatLines(StatusBarNotification sbn) {
+        Bundle extras = sbn.getNotification().extras;
+        if (extras == null
+                || isHistoryPackageEnabled(sbn.getPackageName())
+                || !Notification.MessagingStyle.class.getName().equals(
+                        extras.getString(Notification.EXTRA_TEMPLATE))) {
+            return false;
+        }
+        Parcelable[] msgs = extras.getParcelableArray(Notification.EXTRA_MESSAGES);
+        if (msgs == null) {
+            return false;
+        }
+        for (Parcelable p : msgs) {
+            if (!(p instanceof Bundle)) {
+                continue;
+            }
+            CharSequence text = ((Bundle) p).getCharSequence("text");
+            if (text != null && !text.toString().trim().isEmpty()
+                    && !isSensitiveText(
+                            extractMessageBundleSender((Bundle) p, "") + " " + text)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** What the summary feature of the firmware uses. Null if this version has no such check. */
+    private static Pattern stockFinanceWords() {
+        Object summaryMgr = sSummaryManagerRef;
+        Object checker = summaryMgr == null
+                ? null : getObjectFieldOrNull(summaryMgr, "mFinanceChecker");
+        Object words = checker == null ? null : getObjectFieldOrNull(checker, "KEYWORD_PATTERN");
+        return words instanceof Pattern ? (Pattern) words : null;
     }
 
     private static boolean containsBlockKeyword(String text) {
@@ -2491,7 +2538,7 @@ public final class SystemServerHook {
                                         : (title != null ? title.toString() : "");
                                 String t = mText.toString().trim();
                                 if (t.isEmpty()
-                                        || containsBlockKeyword((!s.isEmpty() ? s + " " : "") + t)) {
+                                        || isSensitiveText((!s.isEmpty() ? s + " " : "") + t)) {
                                     continue;
                                 }
                                 String line = (!s.isEmpty() && !t.startsWith(s)) ? (s + ": " + t) : t;
@@ -2542,7 +2589,7 @@ public final class SystemServerHook {
                             if (hText == null || hText.trim().isEmpty()) {
                                 continue;
                             }
-                            if (containsBlockKeyword((hTitle != null ? hTitle + " " : "") + hText)) {
+                            if (isSensitiveText((hTitle != null ? hTitle + " " : "") + hText)) {
                                 continue;
                             }
                             String t = hText.trim();
@@ -2775,7 +2822,7 @@ public final class SystemServerHook {
                         String checkText = (!convTitle.isEmpty() ? convTitle + " " : "")
                                 + (!sender.isEmpty() ? sender + " " : "")
                                 + body;
-                        if (containsBlockKeyword(checkText)) {
+                        if (isSensitiveText(checkText)) {
                             continue;
                         }
                         String headerTitle = !convTitle.isEmpty() ? convTitle : sender;
@@ -2844,7 +2891,7 @@ public final class SystemServerHook {
                             if (hText == null || hText.trim().isEmpty()) {
                                 continue;
                             }
-                            if (containsBlockKeyword((hTitle != null ? hTitle + " " : "") + hText)) {
+                            if (isSensitiveText((hTitle != null ? hTitle + " " : "") + hText)) {
                                 continue;
                             }
                             String title = hTitle != null ? hTitle.trim() : "";
