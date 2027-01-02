@@ -59,6 +59,7 @@ public final class HookEntry implements IXposedHookLoadPackage {
             } else if ("com.samsung.android.intellivoiceservice".equals(pkg)) {
                 logI("handleLoadPackage: intellivoiceservice (process=" + lpparam.processName + ")");
                 IntelliVoiceHook.init(lpparam);
+                TextAiHook.init(lpparam);
             } else if ("com.samsung.android.offline.languagemodel.chn".equals(pkg)) {
                 logI("handleLoadPackage: AICoreCHN (process=" + lpparam.processName + ")");
                 AiCoreChnHook.init(lpparam);
@@ -95,6 +96,10 @@ public final class HookEntry implements IXposedHookLoadPackage {
                     logI("handleLoadPackage: photoretouching (process=" + lpparam.processName + ")");
                     NiceGalleryHook.init(lpparam);
                 }
+            } else if ("com.samsung.android.app.sketchbook".equals(pkg)) {
+                // Other apps open Creative Studio in a process of its own, so all of them count.
+                logI("handleLoadPackage: " + pkg + " (process=" + lpparam.processName + ")");
+                CreativeStudioHook.init(lpparam);
             } else if ("com.samsung.android.visual.cloudcore".equals(pkg)) {
                 if (pkg.equals(lpparam.processName)) {
                     logI("handleLoadPackage: cloudcore (process=" + lpparam.processName + ")");
